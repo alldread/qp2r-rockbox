@@ -1,0 +1,1283 @@
+From 7c96d57eb66a9cee3fed1c28ff344bda5895fbb4 Mon Sep 17 00:00:00 2001
+From: qp2r <qp2r@local>
+Date: Thu, 29 Oct 2026 19:23:08 -0700
+Subject: [PATCH] Questyle QP2R hosted target (HiBy OS, dual boot)
+
+---
+ apps/bitmaps/native/SOURCES                   |   2 +-
+ apps/features.txt                             |   2 +-
+ bootloader/hibyos_linux.c                     |   9 +-
+ firmware/SOURCES                              |   9 +
+ firmware/export/audiohw.h                     |   2 +
+ firmware/export/config.h                      |   2 +
+ firmware/export/config/hibylinux.h            |   4 +
+ firmware/export/config/questyleqp2r.h         |  64 ++++++
+ firmware/export/qp2rlinux_codec.h             |  48 +++++
+ firmware/target/hosted/button-devinput.c      |  24 +++
+ firmware/target/hosted/questyle/adc-target.h  |   0
+ firmware/target/hosted/questyle/button-qp2r.c | 182 ++++++++++++++++++
+ .../target/hosted/questyle/button-target.h    |  57 ++++++
+ firmware/target/hosted/questyle/debug-qp2r.c  |   1 +
+ firmware/target/hosted/questyle/lcd-target.h  |  32 +++
+ .../target/hosted/questyle/powermgmt-qp2r.c   |  41 ++++
+ .../target/hosted/questyle/qp2rlinux_codec.c  | 173 +++++++++++++++++
+ .../target/hosted/questyle/system-target.h    |  28 +++
+ firmware/target/hosted/sdl/sim-ui-defines.h   |   7 +
+ tools/builds.pm                               |   4 +
+ tools/configure                               |  25 +++
+ tools/hiby_patcher.pl                         |   5 +
+ uisimulator/bitmaps/UI-questyleqp2r.bmp       | Bin 0 -> 864054 bytes
+ 23 files changed, 718 insertions(+), 3 deletions(-)
+ create mode 100644 firmware/export/config/questyleqp2r.h
+ create mode 100644 firmware/export/qp2rlinux_codec.h
+ create mode 100644 firmware/target/hosted/questyle/adc-target.h
+ create mode 100644 firmware/target/hosted/questyle/button-qp2r.c
+ create mode 100644 firmware/target/hosted/questyle/button-target.h
+ create mode 100644 firmware/target/hosted/questyle/debug-qp2r.c
+ create mode 100644 firmware/target/hosted/questyle/lcd-target.h
+ create mode 100644 firmware/target/hosted/questyle/powermgmt-qp2r.c
+ create mode 100644 firmware/target/hosted/questyle/qp2rlinux_codec.c
+ create mode 100644 firmware/target/hosted/questyle/system-target.h
+ create mode 100644 uisimulator/bitmaps/UI-questyleqp2r.bmp
+
+diff --git a/apps/bitmaps/native/SOURCES b/apps/bitmaps/native/SOURCES
+index 5fab111..6bed5c2 100644
+--- a/apps/bitmaps/native/SOURCES
++++ b/apps/bitmaps/native/SOURCES
+@@ -46,7 +46,7 @@ toolsicon.130x130x16.bmp
+ hibyicon.70x70x16.bmp
+ rockboxicon.70x70x16.bmp
+ toolsicon.70x70x16.bmp
+-#elif (defined(XDUOO_X3II) || defined(XDUOO_X20) || defined(EROS_Q) || defined(SURFANS_F28) || defined(HIBY_R3PROII) || defined(HIBY_R1) || defined(HIDIZS_AP80MAX))
++#elif (defined(XDUOO_X3II) || defined(XDUOO_X20) || defined(QUESTYLE_QP2R) || defined(EROS_Q) || defined(SURFANS_F28) || defined(HIBY_R3PROII) || defined(HIBY_R1) || defined(HIDIZS_AP80MAX))
+ hibyicon.130x130x16.bmp
+ rockboxicon.130x130x16.bmp
+ toolsicon.130x130x16.bmp
+diff --git a/apps/features.txt b/apps/features.txt
+index d5d3ced..d5175bf 100644
+--- a/apps/features.txt
++++ b/apps/features.txt
+@@ -193,7 +193,7 @@ depth_3d
+ #endif
+ 
+ /* This should be AUDIOHW_HAVE_FILTER_ROLL_OFF but that is only defined later */
+-#if defined(DX50) || defined(HAVE_DF1704_CODEC) || defined(HAVE_PCM1792_CODEC) || defined(HAVE_CS4398) || defined(HAVE_WM8740) || defined(HAVE_ES9018)|| defined(HAVE_EROS_QN_CODEC) || defined(HAVE_XDUOO_LINUX_CODEC) || defined(HAVE_AK4376) || defined(HAVE_ES9218) || defined(HAVE_SURFANS_LINUX_CODEC) || defined(HAVE_HIBY_LINUX_CODEC)
++#if defined(DX50) || defined(HAVE_DF1704_CODEC) || defined(HAVE_PCM1792_CODEC) || defined(HAVE_CS4398) || defined(HAVE_WM8740) || defined(HAVE_ES9018)|| defined(HAVE_EROS_QN_CODEC) || defined(HAVE_XDUOO_LINUX_CODEC) || defined(HAVE_QP2R_LINUX_CODEC) || defined(HAVE_AK4376) || defined(HAVE_ES9218) || defined(HAVE_SURFANS_LINUX_CODEC) || defined(HAVE_HIBY_LINUX_CODEC)
+ filter_roll_off
+ #endif
+ 
+diff --git a/bootloader/hibyos_linux.c b/bootloader/hibyos_linux.c
+index abb3719..4e6f145 100644
+--- a/bootloader/hibyos_linux.c
++++ b/bootloader/hibyos_linux.c
+@@ -52,7 +52,14 @@
+ //#define AUTO_ENABLE_ADB
+ 
+ /* Basic configuration */
+-#if defined(AGPTEK_ROCKER)
++#if defined(QUESTYLE_QP2R)
++#define ICON_WIDTH  130
++#define ICON_HEIGHT 130
++#define ICON_NAME bm_hibyicon
++#define OF_NAME "HIBY PLAYER"
++/* the ring arrives as BUTTON_UP/DOWN in the bootloader (button-qp2r.c) */
++#include "bitmaps/hibyicon.h"
++#elif defined(AGPTEK_ROCKER)
+ #define ICON_WIDTH  70
+ #define ICON_HEIGHT 70
+ #define ICON_NAME bm_hibyicon
+diff --git a/firmware/SOURCES b/firmware/SOURCES
+index 99238f7..cbdf169 100644
+--- a/firmware/SOURCES
++++ b/firmware/SOURCES
+@@ -220,6 +220,15 @@ target/hosted/surfans/surfanslinux_codec.c
+ #endif
+ #endif
+ 
++#if defined(QUESTYLE_QP2R) && !defined(SIMULATOR)
++target/hosted/questyle/button-qp2r.c
++target/hosted/questyle/debug-qp2r.c
++target/hosted/questyle/powermgmt-qp2r.c
++#if !defined(BOOTLOADER)
++target/hosted/questyle/qp2rlinux_codec.c
++#endif
++#endif
++
+ #if (defined(XDUOO_X3II) || defined(XDUOO_X20)) && !defined(SIMULATOR)
+ target/hosted/xduoo/button-xduoo.c
+ target/hosted/xduoo/debug-xduoo.c
+diff --git a/firmware/export/audiohw.h b/firmware/export/audiohw.h
+index a17928b..ab935a3 100644
+--- a/firmware/export/audiohw.h
++++ b/firmware/export/audiohw.h
+@@ -238,6 +238,8 @@ struct sound_settings_info
+ #include "rocker_codec.h"
+ #elif defined(HAVE_SURFANS_LINUX_CODEC)
+ #include "surfanslinux_codec.h"
++#elif defined(HAVE_QP2R_LINUX_CODEC)
++#include "qp2rlinux_codec.h"
+ #elif defined(HAVE_XDUOO_LINUX_CODEC)
+ #include "xduoolinux_codec.h"
+ #elif defined(HAVE_EROSQ_LINUX_CODEC)
+diff --git a/firmware/export/config.h b/firmware/export/config.h
+index 086c5d1..a287b94 100644
+--- a/firmware/export/config.h
++++ b/firmware/export/config.h
+@@ -569,6 +569,8 @@ Lyre prototype 1 */
+ #include "config/agptekrocker.h"
+ #elif defined(XDUOO_X3)
+ #include "config/xduoox3.h"
++#elif defined(QUESTYLE_QP2R)
++#include "config/questyleqp2r.h"
+ #elif defined(XDUOO_X3II)
+ #include "config/xduoox3ii.h"
+ #elif defined(XDUOO_X20)
+diff --git a/firmware/export/config/hibylinux.h b/firmware/export/config/hibylinux.h
+index 66d0266..00efd5f 100644
+--- a/firmware/export/config/hibylinux.h
++++ b/firmware/export/config/hibylinux.h
+@@ -95,7 +95,9 @@
+ 
+ /* Supports attaching to external USB drive */
+ #define CONFIG_STORAGE (STORAGE_HOSTFS|STORAGE_USB)
++#ifndef HOSTFS_VOL_DEC
+ #define HOSTFS_VOL_DEC "microSD"
++#endif
+ #define HAVE_STORAGE_FLUSH
+ #define HAVE_MULTIDRIVE  /* But _not_ CONFIG_STORAGE_MULTI */
+ #define NUM_DRIVES 2
+@@ -104,7 +106,9 @@
+ #ifndef MULTIDRIVE_DIR
+ #define MULTIDRIVE_DIR "/mnt/usb"
+ #endif
++#ifndef MULTIDRIVE_DEV
+ #define MULTIDRIVE_DEV "/sys/block/sda"
++#endif
+ #define ROOTDRIVE_DEV "/sys/block/mmcblk0"
+ 
+ /* More common stuff */
+diff --git a/firmware/export/config/questyleqp2r.h b/firmware/export/config/questyleqp2r.h
+new file mode 100644
+index 0000000..2b3ca8d
+--- /dev/null
++++ b/firmware/export/config/questyleqp2r.h
+@@ -0,0 +1,64 @@
++/*
++ * This config file is for the Questyle QP2R (HiBy Linux on an Ingenic X1000)
++ */
++
++#define MODEL_NUMBER 134
++
++#define MODEL_NAME   "Questyle QP2R"
++
++/* LCD dimensions: 2.4" landscape panel, jzfb 32 bpp */
++#define LCD_WIDTH  320
++#define LCD_HEIGHT 240
++/* sqrt(320^2 + 240^2) / 2.4 = 166.7 */
++#define LCD_DPI 166
++
++/* define this if you have access to the quickscreen */
++#define HAVE_QUICKSCREEN
++
++/* Headphone (3.5 mm) and balanced (2.5 mm) jacks report insertion */
++#define HAVE_HEADPHONE_DETECTION
++
++/* KeyPad configuration for plugins: the QP2R has the same set of keys as
++ * the FiiO M3K (wheel, select, menu, back, play, left/right, volume, power),
++ * so it borrows that keymap and every plugin's M3K mapping */
++#define CONFIG_KEYPAD FIIO_M3K_PAD
++#define HAVE_SCROLLWHEEL
++#define HAVE_VOLUME_IN_LIST
++
++/* The ring and the volume knob need per-event filtering (see button-qp2r.c) */
++#define HAVE_BUTTON_EVENT_FILTER
++
++/* The AXP PMIC reports both a percentage and a voltage */
++#define CONFIG_BATTERY_MEASURE (PERCENTAGE_MEASURE | VOLTAGE_MEASURE)
++
++/* Processor */
++#define CPU_FREQ           1008000000
++
++/* Audio: AK4490 through the HiBy ALSA driver, volume in the DAC */
++#define HAVE_QP2R_LINUX_CODEC
++#define HAVE_SW_TONE_CONTROLS
++#define HW_SAMPR_CAPS SAMPR_CAP_ALL_192
++
++#define BATTERY_CAPACITY_DEFAULT 3300 /* default battery capacity */
++#define BATTERY_CAPACITY_MIN 3300  /* min. capacity selectable */
++#define BATTERY_CAPACITY_MAX 3300 /* max. capacity selectable */
++#define BATTERY_CAPACITY_INC 0   /* capacity increment */
++
++#define CURRENT_NORMAL 167
++#define CURRENT_BACKLIGHT 180
++#define CURRENT_MAX_CHG 500
++
++#define BOOTFILE_EXT "qp2r"
++#define BOOTFILE     "rockbox." BOOTFILE_EXT
++
++#define USB_VID_STR "C502"
++#define USB_PID_STR "0020"
++
++/* Storage: mmcblk0 is the 64 GB internal memory (mounted at /mnt/sd_0 by
++ * the stock early_mount service, Rockbox's main drive); the microSD card is
++ * mmcblk1 at /mnt/sd_1 and becomes the second drive */
++#define HOSTFS_VOL_DEC "Internal"
++#define MULTIDRIVE_DIR "/mnt/sd_1"
++#define MULTIDRIVE_DEV "/sys/block/mmcblk1"
++
++#include "hibylinux.h"
+diff --git a/firmware/export/qp2rlinux_codec.h b/firmware/export/qp2rlinux_codec.h
+new file mode 100644
+index 0000000..f4cbff4
+--- /dev/null
++++ b/firmware/export/qp2rlinux_codec.h
+@@ -0,0 +1,48 @@
++/***************************************************************************
++ *             __________               __   ___.
++ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
++ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
++ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
++ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
++ *                     \/            \/     \/    \/            \/
++ *
++ * Copyright (C) 2026 Ryan Frasier
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ *
++ ****************************************************************************/
++#ifndef __QP2RLINUX_CODEC__
++#define __QP2RLINUX_CODEC__
++
++/* The QP2R's volume lives in the AK4490's digital attenuator, 0.5 dB per
++ * step. The stock firmware's own table (usr/resource/ot_devices.json) runs
++ * from 255 (silent) to 0 (0 dB), so the same register meaning as the xDuoo
++ * X3ii. Default -40 dB is about the usual listening level (stock volume 31/120). */
++#define AUDIOHW_CAPS (FILTER_ROLL_OFF_CAP)
++AUDIOHW_SETTING(VOLUME, "dB", 1, 5, -102*10, 0, -40*10)
++
++/* AK4490 Digital Filter 0-4: sharp, slow, short sharp, short slow, super slow */
++AUDIOHW_SETTING(FILTER_ROLL_OFF, "", 0, 1, 0, 4, 0)
++#define AUDIOHW_HAVE_SS_ROLL_OFF
++
++/* The AK4490 glitches when switching sample rates */
++#define AUDIOHW_MUTE_ON_SRATE_CHANGE
++
++void audiohw_mute(int mute);
++void qp2r_set_output(int ps);
++int qp2r_get_outputs(void);
++
++/* "Output Port Switch" values. 0 mutes everything; the rest follow the
++ * xDuoo X3ii (same HiBy driver family), to be confirmed on the device */
++#define QP2R_PORT_OFF      0
++#define QP2R_PORT_LINEOUT  1
++#define QP2R_PORT_HEADSET  2
++#define QP2R_PORT_BALANCE  3
++
++#endif /* __QP2RLINUX_CODEC__ */
+diff --git a/firmware/target/hosted/button-devinput.c b/firmware/target/hosted/button-devinput.c
+index 1c5e2ab..f37d722 100644
+--- a/firmware/target/hosted/button-devinput.c
++++ b/firmware/target/hosted/button-devinput.c
+@@ -52,6 +52,11 @@
+  */
+ #define NR_POLL_DESC    5
+ 
++#ifdef HAVE_BUTTON_EVENT_FILTER
++/* Target hook: return false to drop an event (debouncing and the like) */
++bool button_filter_event(int dev, int fd, const struct input_event *ev);
++#endif
++
+ static int num_devices = 0;
+ static struct pollfd poll_fds[NR_POLL_DESC];
+ 
+@@ -213,6 +218,10 @@ int button_read_device(BDATA)
+                 if(size == (int)sizeof(event)) {
+                     switch(event.type) {
+                     case EV_KEY: {
++#ifdef HAVE_BUTTON_EVENT_FILTER
++                        if (!button_filter_event(i, poll_fds[i].fd, &event))
++                            break;
++#endif
+                         /* map linux event code to rockbox button bitmap */
+                         int bmap = button_map(event.code);
+ 
+@@ -220,6 +229,16 @@ int button_read_device(BDATA)
+                          * event.value == 0 means release
+                          */
+                         if(event.value) {
++#ifdef BUTTON_TAP
++                            /* Tap-only buttons: assert now, release on our own */
++                            if (bmap & BUTTON_TAP) {
++                                bmap &= ~BUTTON_TAP;
++                                if (event.value == 2)
++                                    bmap = 0;   /* ignore key repeat */
++                                button_delay_release |= bmap;
++                                delay_tick = current_tick + HZ/50;
++                            }
++#endif
+ #ifdef HAVE_SCROLLWHEEL
+                             /* Filter out wheel ticks */
+                             if (bmap & BUTTON_SCROLL_BACK)
+@@ -240,6 +259,11 @@ int button_read_device(BDATA)
+ #endif
+                             button_bitmap |= bmap;
+                         } else {
++#ifdef BUTTON_TAP
++                            /* the tap already released itself */
++                            if (bmap & BUTTON_TAP)
++                                bmap = 0;
++#endif
+ #if defined(HAVE_TOUCHSCREEN) && defined(BUTTON_TOUCH)
+                             /* Some touchscreens give us actual touch/untouch as a "key" */
+                             if (bmap & BUTTON_TOUCH) {
+diff --git a/firmware/target/hosted/questyle/adc-target.h b/firmware/target/hosted/questyle/adc-target.h
+new file mode 100644
+index 0000000..e69de29
+diff --git a/firmware/target/hosted/questyle/button-qp2r.c b/firmware/target/hosted/questyle/button-qp2r.c
+new file mode 100644
+index 0000000..aa78c63
+--- /dev/null
++++ b/firmware/target/hosted/questyle/button-qp2r.c
+@@ -0,0 +1,182 @@
++/***************************************************************************
++ *             __________               __   ___.
++ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
++ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
++ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
++ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
++ *                     \/            \/     \/    \/            \/
++ *
++ * Copyright (C) 2026 Ryan Frasier
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ *
++ ****************************************************************************/
++
++#include <linux/input.h>
++#include <sys/ioctl.h>
++#include <string.h>
++
++#include "config.h"
++#include "button.h"
++#include "button-target.h"
++#include "kernel.h"
++#include "qp2rlinux_codec.h"
++
++/*
++ QP2R input devices (probe 2026-10-29, stock 1.0.4):
++
++   event0 "sa-ring-keys"        the ring: KEY_LEFT / KEY_RIGHT per click,
++                                press and release in the same instant, and
++                                often a stray opposite click 1-10 ms later
++   event1 "adc_key"             side keys: KEY_PREVIOUSSONG, KEY_PLAYPAUSE,
++                                KEY_NEXTSONG
++   event2 "touch-keys-cap1188"  touch keys: KEY_MENU (left), KEY_BACK (right);
++                                can emit a stray KEY_LEFT
++   event3 "gpio-keys"           KEY_POWER, KEY_ENTER (the OK key in the ring),
++                                and the stepping volume knob as KEY_UP (up) /
++                                KEY_DOWN (down): one press per detent, but the
++                                contact can stay closed between detents
++*/
++
++/* Flip this if the ring scrolls the wrong way */
++#define RING_BACK_KEY   KEY_LEFT
++#define RING_FWD_KEY    KEY_RIGHT
++
++/* A ring click in the other direction this soon after the last one is the
++ * encoder bouncing, not the user */
++#define RING_REVERSE_MS 40
++/* Knob detents closer than this are contact bounce */
++#define KNOB_BOUNCE_MS  20
++
++int button_map(int keycode)
++{
++    switch(keycode)
++    {
++        case KEY_POWER:
++            return BUTTON_POWER;
++
++        case KEY_ENTER:
++            return BUTTON_SELECT;
++
++        case KEY_PLAYPAUSE:
++            return BUTTON_PLAY;
++
++        case KEY_PREVIOUSSONG:
++            return BUTTON_LEFT;
++
++        case KEY_NEXTSONG:
++            return BUTTON_RIGHT;
++
++        case KEY_MENU:
++            return BUTTON_MENU;
++
++        case KEY_BACK:
++            return BUTTON_BACK;
++
++#ifdef BOOTLOADER
++        /* The boot menu reads up/down, not the wheel */
++        case RING_BACK_KEY:
++            return BUTTON_UP | BUTTON_TAP;
++
++        case RING_FWD_KEY:
++            return BUTTON_DOWN | BUTTON_TAP;
++#else
++        case RING_BACK_KEY:
++            return BUTTON_SCROLL_BACK;
++
++        case RING_FWD_KEY:
++            return BUTTON_SCROLL_FWD;
++#endif
++
++        /* the volume knob */
++        case KEY_UP:
++            return BUTTON_VOL_UP | BUTTON_TAP;
++
++        case KEY_DOWN:
++            return BUTTON_VOL_DOWN | BUTTON_TAP;
++
++        default:
++            return 0;
++    }
++}
++
++/* Is /dev/input/eventN the ring? Learned once per device from its name */
++#define MAX_DEVS 8
++static signed char is_ring[MAX_DEVS];   /* 0 = unknown, 1 = ring, -1 = not */
++
++static bool dev_is_ring(int dev, int fd)
++{
++    if (dev < 0 || dev >= MAX_DEVS)
++        return false;
++    if (is_ring[dev] == 0)
++    {
++        char name[64] = {0};
++        if (ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name) < 0)
++            return true;    /* can't tell: let it through */
++        is_ring[dev] = strcmp(name, "sa-ring-keys") == 0 ? 1 : -1;
++    }
++    return is_ring[dev] > 0;
++}
++
++static long event_ms(const struct input_event *ev)
++{
++    return ev->time.tv_sec * 1000L + ev->time.tv_usec / 1000;
++}
++
++/* Called by button-devinput.c for every key event; false drops it */
++bool button_filter_event(int dev, int fd, const struct input_event *ev)
++{
++    static int ring_last_code = 0;
++    static long ring_last_ms = 0;
++    static long knob_last_ms = 0;
++
++    if (ev->code == RING_BACK_KEY || ev->code == RING_FWD_KEY)
++    {
++        /* left/right only count when they come from the ring itself */
++        if (!dev_is_ring(dev, fd))
++            return false;
++
++        if (ev->value == 0)
++            return true;    /* releases are harmless */
++
++        long now = event_ms(ev);
++        if (ring_last_code && ev->code != ring_last_code &&
++            now - ring_last_ms < RING_REVERSE_MS)
++            return false;   /* bounce: a reversal right after a click */
++
++        ring_last_code = ev->code;
++        ring_last_ms = now;
++        return true;
++    }
++
++    if (ev->code == KEY_UP || ev->code == KEY_DOWN)
++    {
++        if (ev->value != 1)
++            return true;    /* the tap logic ignores releases anyway */
++
++        long now = event_ms(ev);
++        if (now - knob_last_ms < KNOB_BOUNCE_MS)
++            return false;
++        knob_last_ms = now;
++        return true;
++    }
++
++    return true;
++}
++
++bool headphones_inserted(void)
++{
++#ifdef BOOTLOADER
++    int ps = 0;
++#else
++    int ps = qp2r_get_outputs();
++#endif
++
++    return (ps == QP2R_PORT_HEADSET || ps == QP2R_PORT_BALANCE);
++}
+diff --git a/firmware/target/hosted/questyle/button-target.h b/firmware/target/hosted/questyle/button-target.h
+new file mode 100644
+index 0000000..d55ff50
+--- /dev/null
++++ b/firmware/target/hosted/questyle/button-target.h
+@@ -0,0 +1,57 @@
++/***************************************************************************
++ *             __________               __   ___.
++ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
++ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
++ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
++ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
++ *                     \/            \/     \/    \/            \/
++ *
++ * Copyright (C) 2026 Ryan Frasier
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ *
++ ****************************************************************************/
++#ifndef _BUTTON_TARGET_H_
++#define _BUTTON_TARGET_H_
++
++/* Same bits and names as the FiiO M3K, whose keypad (FIIO_M3K_PAD) the QP2R
++ * borrows. The QP2R has no up/down keys: the ring scrolls instead. */
++#define BUTTON_POWER        0x00000001
++#define BUTTON_PLAY         0x00000002
++#define BUTTON_VOL_UP       0x00000004
++#define BUTTON_VOL_DOWN     0x00000008
++#define BUTTON_UP           0x00000010
++#define BUTTON_DOWN         0x00000020
++#define BUTTON_LEFT         0x00000040
++#define BUTTON_RIGHT        0x00000080
++#define BUTTON_SELECT       0x00000100
++#define BUTTON_BACK         0x00000200
++#define BUTTON_MENU         0x00000400
++#define BUTTON_SCROLL_FWD   0x00000800
++#define BUTTON_SCROLL_BACK  0x00001000
++
++#define BUTTON_MAIN (BUTTON_POWER|BUTTON_PLAY|BUTTON_VOL_UP|BUTTON_VOL_DOWN|\
++                     BUTTON_UP|BUTTON_DOWN|BUTTON_LEFT|BUTTON_RIGHT|\
++                     BUTTON_SELECT|BUTTON_BACK|BUTTON_MENU|\
++                     BUTTON_SCROLL_FWD|BUTTON_SCROLL_BACK)
++
++/* Release the button shortly after the release event, so a press and
++ * release that arrive together are still seen */
++#define BUTTON_DELAY_RELEASE 0x00010000
++/* Turn a press into one short tap and ignore the release entirely (the
++ * volume knob can rest between detents with its contact still closed) */
++#define BUTTON_TAP           0x00020000
++
++/* Software power-off */
++#define POWEROFF_BUTTON BUTTON_POWER
++#define POWEROFF_COUNT  25
++
++int button_map(int keycode);
++
++#endif /* _BUTTON_TARGET_H_ */
+diff --git a/firmware/target/hosted/questyle/debug-qp2r.c b/firmware/target/hosted/questyle/debug-qp2r.c
+new file mode 100644
+index 0000000..9812b8f
+--- /dev/null
++++ b/firmware/target/hosted/questyle/debug-qp2r.c
+@@ -0,0 +1 @@
++#include "../agptek/debug-agptek.c"
+diff --git a/firmware/target/hosted/questyle/lcd-target.h b/firmware/target/hosted/questyle/lcd-target.h
+new file mode 100644
+index 0000000..bb9b777
+--- /dev/null
++++ b/firmware/target/hosted/questyle/lcd-target.h
+@@ -0,0 +1,32 @@
++/***************************************************************************
++ *             __________               __   ___.
++ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
++ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
++ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
++ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
++ *                     \/            \/     \/    \/            \/
++ *
++ * Copyright (C) 2016 Amaury Pouly
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ *
++ ****************************************************************************/
++
++#ifndef __LCD_TARGET_H__
++#define __LCD_TARGET_H__
++
++/* needs special ioctl() to redraw updated framebuffer content */
++#define LCD_OPTIMIZED_UPDATE
++#define LCD_OPTIMIZED_UPDATE_RECT
++
++extern fb_data *framebuffer; /* see lcd-xduoo.c */
++#define LCD_FRAMEBUF_ADDR(col, row) (framebuffer + (row)*LCD_WIDTH + (col))
++
++extern void lcd_set_active(bool active);
++#endif /* __LCD_TARGET_H__ */
+diff --git a/firmware/target/hosted/questyle/powermgmt-qp2r.c b/firmware/target/hosted/questyle/powermgmt-qp2r.c
+new file mode 100644
+index 0000000..ab6b13c
+--- /dev/null
++++ b/firmware/target/hosted/questyle/powermgmt-qp2r.c
+@@ -0,0 +1,41 @@
++/***************************************************************************
++ *             __________               __   ___.
++ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
++ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
++ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
++ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
++ *                     \/            \/     \/    \/            \/
++ *
++ * Copyright (C) 2026 Ryan Frasier
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ *
++ ****************************************************************************/
++#include "powermgmt.h"
++#include "power.h"
++
++/* 3300 mAh Li-ion on an AXP PMIC; the curves follow the xDuoo X3ii, whose
++ * cell has the same 3.4 V cut-off the stock firmware uses */
++
++unsigned short battery_level_disksafe = 3443; /* 5% */
++
++/* the OF shuts down at this voltage */
++unsigned short battery_level_shutoff = 3400; /* 0% */
++
++/* voltages (millivolt) of 0%, 10%, ... 100% when charging disabled */
++unsigned short percent_to_volt_discharge[11] =
++{
++    3400, 3498, 3560, 3592, 3624, 3672, 3753, 3840, 3937, 4047, 4189
++};
++
++/* voltages (millivolt) of 0%, 10%, ... 100% when charging enabled */
++unsigned short percent_to_volt_charge[11] =
++{
++      3485, 3780, 3836, 3857, 3890, 3930, 3986, 4062, 4158, 4185, 4196
++};
+diff --git a/firmware/target/hosted/questyle/qp2rlinux_codec.c b/firmware/target/hosted/questyle/qp2rlinux_codec.c
+new file mode 100644
+index 0000000..6a0921b
+--- /dev/null
++++ b/firmware/target/hosted/questyle/qp2rlinux_codec.c
+@@ -0,0 +1,173 @@
++/***************************************************************************
++ *             __________               __   ___.
++ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
++ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
++ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
++ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
++ *                     \/            \/     \/    \/            \/
++ *
++ * Copyright (C) 2026 Ryan Frasier
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ *
++ ****************************************************************************/
++
++//#define LOGF_ENABLE
++
++#include "config.h"
++#include "audio.h"
++#include "audiohw.h"
++#include "button.h"
++#include "system.h"
++#include "kernel.h"
++#include "panic.h"
++#include "sysfs.h"
++#include "alsa-controls.h"
++#include "pcm-alsa.h"
++
++#include "logf.h"
++
++/*
++ QP2R, stock firmware 1.0.4 (probe 2026-10-29):
++
++ card 0 "qp2": dev 0 qp2-ak4490-i2s, dev 1 qp2-ak4490-pcm
++ card 1 "saspdif": dummy S/PDIF dump
++
++ Mixer controls (card 0):
++    numid=1 'Left Playback Volume'   INTEGER 0-255 (attenuation, 0.5 dB steps)
++    numid=2 'Right Playback Volume'  INTEGER 0-255
++    numid=3 'AK4490 Digital Filter'  INTEGER 0-4
++    numid=4 'AK4490 Soft Mute'       BOOLEAN
++    numid=5 'Output Port Switch'     INTEGER 0-4
++
++ Jack switches: /sys/class/switch/{headset,balance,spdif}/state
++*/
++
++static int hw_init = 0;
++
++static long int vol_l_hw = 255;
++static long int vol_r_hw = 255;
++static long int last_ps = -1;
++
++static int muted = -1;
++
++void audiohw_mute(int mute)
++{
++    logf("mute %d", mute);
++
++    if (!hw_init || muted == mute)
++       return;
++
++    muted = mute;
++
++    if(mute)
++    {
++        long int ps0 = QP2R_PORT_OFF;
++        alsa_controls_set_ints("Output Port Switch", 1, &ps0);
++    }
++    else
++    {
++        last_ps = QP2R_PORT_OFF;
++        qp2r_get_outputs();
++    }
++}
++
++int qp2r_get_outputs(void)
++{
++    long int ps = QP2R_PORT_OFF; /* Muted, if nothing is plugged in! */
++
++    int status = 0;
++
++    if (!hw_init) return ps;
++
++    const char * const sysfs_hs_switch  = "/sys/class/switch/headset/state";
++    const char * const sysfs_bal_switch = "/sys/class/switch/balance/state";
++
++    sysfs_get_int(sysfs_hs_switch, &status);
++    if (status) ps = QP2R_PORT_HEADSET;
++
++    /* balanced wins when both are plugged in, like the stock priorities */
++    sysfs_get_int(sysfs_bal_switch, &status);
++    if (status) ps = QP2R_PORT_BALANCE;
++
++    qp2r_set_output(ps);
++
++    return ps;
++}
++
++void qp2r_set_output(int ps)
++{
++    if (!hw_init || muted) return;
++
++    if (last_ps != ps)
++    {
++        logf("set out %d/%ld", ps, last_ps);
++        last_ps = ps;
++        alsa_controls_set_ints("Output Port Switch", 1, &last_ps);
++        audiohw_set_volume(vol_l_hw, vol_r_hw);
++    }
++}
++
++void audiohw_preinit(void)
++{
++    logf("hw preinit");
++    alsa_controls_init("default");
++    hw_init = 1;
++
++    audiohw_mute(true);  /* Start muted to avoid the pop */
++}
++
++void audiohw_postinit(void)
++{
++    logf("hw postinit");
++}
++
++void audiohw_close(void)
++{
++    logf("hw close");
++    hw_init = 0;
++    muted = -1;
++    alsa_controls_close();
++}
++
++void audiohw_set_frequency(int fsel)
++{
++    (void)fsel;
++}
++
++void audiohw_set_volume(int vol_l, int vol_r)
++{
++    logf("hw vol %d %d", vol_l, vol_r);
++
++    vol_l_hw = vol_l;
++    vol_r_hw = vol_r;
++
++    /* tenths of a dB (<= 0) to AK4490 attenuation steps of 0.5 dB */
++    long l = -vol_l / 5;
++    long r = -vol_r / 5;
++
++    if (l > 255) l = 255;
++    if (r > 255) r = 255;
++    if (l < 0) l = 0;
++    if (r < 0) r = 0;
++
++    if (!hw_init)
++       return;
++
++    alsa_controls_set_ints("Left Playback Volume", 1, &l);
++    alsa_controls_set_ints("Right Playback Volume", 1, &r);
++}
++
++void audiohw_set_filter_roll_off(int value)
++{
++    /* 0 = Sharp, 1 = Slow, 2 = Short Sharp, 3 = Short Slow, 4 = Super Slow */
++    logf("rolloff %d", value);
++    long int value_hw = value;
++    alsa_controls_set_ints("AK4490 Digital Filter", 1, &value_hw);
++}
+diff --git a/firmware/target/hosted/questyle/system-target.h b/firmware/target/hosted/questyle/system-target.h
+new file mode 100644
+index 0000000..830f19f
+--- /dev/null
++++ b/firmware/target/hosted/questyle/system-target.h
+@@ -0,0 +1,28 @@
++/***************************************************************************
++ *             __________               __   ___.
++ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
++ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
++ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
++ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
++ *                     \/            \/     \/    \/            \/
++ *
++ * Copyright (C) 2017 Marcin Bukat
++ * Copyright (C) 2016 Amaury Pouly
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ *
++ ****************************************************************************/
++#ifndef __SYSTEM_TARGET_H__
++#define __SYSTEM_TARGET_H__
++
++#include "kernel-unix.h"
++#include "system-hosted.h"
++
++#define NEED_GENERIC_BYTESWAPS
++#endif /* __SYSTEM_TARGET_H__ */
+diff --git a/firmware/target/hosted/sdl/sim-ui-defines.h b/firmware/target/hosted/sdl/sim-ui-defines.h
+index 36537d1..d02c633 100644
+--- a/firmware/target/hosted/sdl/sim-ui-defines.h
++++ b/firmware/target/hosted/sdl/sim-ui-defines.h
+@@ -453,6 +453,13 @@
+ #define UI_LCD_POSX                 34
+ #define UI_LCD_POSY                 73
+ 
++#elif defined(QUESTYLE_QP2R)
++#define UI_TITLE                    "Questyle QP2R"
++#define UI_WIDTH                    400 /* width of GUI window */
++#define UI_HEIGHT                   720 /* height of GUI window */
++#define UI_LCD_POSX                 40
++#define UI_LCD_POSY                 70
++
+ #elif defined(XDUOO_X3II)
+ #define UI_TITLE                    "xDuoo X3ii"
+ #define UI_WIDTH                    299 /* width of GUI window */
+diff --git a/tools/builds.pm b/tools/builds.pm
+index 128b4fa..e28c4d3 100644
+--- a/tools/builds.pm
++++ b/tools/builds.pm
+@@ -478,6 +478,10 @@ $releasenotes="/wiki/ReleaseNotes400";
+         name => 'Hiby R3Pro II',
+         status => 2,
+     },
++    'questyleqp2r' => {
++        name => 'Questyle QP2R',
++        status => 1,
++    },
+     'hidizsap80max' => {
+         name => 'Hidizs AP80 Pro Max',
+         status => 2,
+diff --git a/tools/configure b/tools/configure
+index 6c4790f..96552ec 100755
+--- a/tools/configure
++++ b/tools/configure
+@@ -1773,6 +1773,8 @@ cat <<EOF
+  ==Echo project==
+  270) Echo R1 (WIP)       ==Nintendo==          ==Hidizs==
+                           290) 3DS (WIP)        302) AP80 Pro Max (WIP)
++                                                ==Questyle==
++                                                304) QP2R (WIP)
+ EOF
+ 
+   buildfor=`input`;
+@@ -4254,6 +4256,29 @@ fi
+     sysfont="20-Terminus"
+     ;;
+ 
++    304|questyleqp2r)
++    target_id=134
++    application=yes
++    app_type="hibyos"
++    modelname="questyleqp2r"
++    target="QUESTYLE_QP2R"
++    memory=8
++    mipsellinuxcc
++    tool="cp "
++    boottool="cp "
++    bmp2rb_mono="$rootdir/tools/bmp2rb -f 0"
++    bmp2rb_native="$rootdir/tools/bmp2rb -f 10"
++    output="rockbox.qp2r"
++    bootoutput="bootloader.qp2r"
++    appextra=""
++    plugins="yes"
++    # architecture, manufacturer and model for the target-tree build
++    t_cpu="hosted"
++    t_manufacturer="questyle"
++    t_model="qp2r"
++    sysfontbl="16-Terminus"
++    ;;
++
+     303|psp)
+     target_id=127
+     application="yes"
+diff --git a/tools/hiby_patcher.pl b/tools/hiby_patcher.pl
+index 2b05906..34ab5fb 100755
+--- a/tools/hiby_patcher.pl
++++ b/tools/hiby_patcher.pl
+@@ -44,6 +44,8 @@ if ($model eq 'rocker') {
+     @ubiopts = ("-e", "124KiB", "-c", "1024", "-m", "2048", "-j", "8192KiB", "-U");
+ } elsif ($model eq 'f28') {
+     @ubiopts = ("-e", "124KiB", "-c", "1024", "-m", "2048", "-j", "8192KiB", "-U");
++} elsif ($model eq 'qp2r') {
++    @ubiopts = ("-e", "124KiB", "-c", "1024", "-m", "2048", "-j", "8192KiB", "-U");
+ } elsif ($model eq 'm3k') {
+     @ubiopts = ("-e", "124KiB", "-c", "2048", "-m", "2048", "-j", "8192KiB", "-U");
+     $hiby = 0;
+@@ -172,6 +174,8 @@ reboot
+     chmod 0755, "$rootfsdir/usr/bin/hiby_player.sh";
+ 
+     # Auto mount/unmount external USB drives and SD card
++    # (not on the QP2R: its stock early_mount does it, internal at sd_0)
++    if ($model ne 'qp2r') {
+     open  FILE, ">>$rootfsdir/etc/mdev.conf" || die ("can't access mdev conf!");
+     print FILE "sd[a-z][0-9]+ 0:0 664 @ /etc/rb_inserting.sh\n";
+     print FILE "mmcblk[0-9]p[0-9] 0:0 664 @ /etc/rb_inserting.sh\n";
+@@ -227,6 +231,7 @@ umount -f $MNT_POINT || umount -f $MDEV;
+ 
+     # Deal with a nasty race condition in automount scripts
+     system("perl -pni -e 's/rm -rf/#rm -Rf/;' $rootfsdir/etc/init.d/S50sys_server");
++    }
+ } else {
+     my $bootloader_sh =
+     "#!/bin/sh
+diff --git a/uisimulator/bitmaps/UI-questyleqp2r.bmp b/uisimulator/bitmaps/UI-questyleqp2r.bmp
+new file mode 100644
+index 0000000000000000000000000000000000000000..c3b5eeaf987663dc1afad49f4ddafd350ad55b66
+GIT binary patch
+literal 864054
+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%0D%VqZwc*_1y$e7
+zV@*I1fB*#k5O|Wq0v%ns;;Adbf&c^{@T7$+CRusrsXg+700e%Mz>^AAS}1kbQ=gAN
+z{$^gh8UnvbAQ~VgkoAXS!&vJ#NB5^*{c`LpY%WXT<zv_TXYR(A%`Zd8MG#m_;N`$q
+z*j&Kj<um8JvG-RmAM)5-z>q5-u#&)N)VJ?{55nkad!6(7?W1?u{`ZjbWeBVxV8dK(
+zapUvfKJ9Z?l={Nk_i_LN5NJoBlw`iqOuIyA7y=M@BJd3}wD{%|2mS~F2oxmHLMAi`
+z0SLS$P*5*_T6)_#2Ot1}Un798el2m{3xU1_@KxXJ=o|vSMgU*^TH?GH0(}YKtG?OM
+OIRt)<0KQt2`2PoR%z20a
+
+literal 0
+HcmV?d00001
+
+-- 
+2.43.0
+
